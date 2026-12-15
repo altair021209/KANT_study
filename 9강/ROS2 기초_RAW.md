@@ -129,46 +129,174 @@
 
 # 패지키 개발
 
-## Workspace 생성
-> 프로젝트를 생성,빌드하기 위한 dir 
-- `source /opt/ros/jazzy/setup.bash`
-- `mkdir -p / /src`
-- `cd ~`
+## 빌드과정 개괄 
 
-## Colcon
-> ros2에서 빌드를 하기 위한 도구, 컴파일 하기 위해 필수
+1. 세팅
 
-## Package 구조
+```bash
+set +u
+source /opt/ros/jazzy/setup.bash
+```
+일단 초기환경 세팅부터 합시다.
+Ubuntu는 ROS2명령어를 모르기 때문에 본체를 가져온다고 하네요
 
-### C++
+참고로 `source` 구문은 기본적인 환경을 세팅하는 Underlay과정입니다.
 
-- `ros2 pkg create--build type ament_cmake` 
-- `--lisence Apache-2.0` 옵션
-- `--node-name my node my_package_cpp` pkg 이름은 꼭 있어야함. node이름은 옵션.  
+---
 
-#### ament_cmake
-- CMakeList.txt, src/. include. C++파일
-#### package.xml
-- 이름, 버전, 의존성, 빌드타입 등 메타데이터
+2. Workspace와 src폴더 만들기 
+- Workspace: 작업공간- 프로젝트 전체를 담을 큰 폴더
+- src: 소스코드 넣을 폴더
 
-### Python
+```bash
+export BASIC_WS="$HOME/workspace_name" 
+# BASIC_WS를 다른 이름으로 지정합니다. 이건 ROS2문법은 아니고 shell 명령어같네요
 
-- `ros2 pkg create--build type ament_python`
-- `--node-name my_node my_package_py`
+mkdir -p "$BASIC_WS/src"
+```
+ROS2의 약속 중 하나는 모든 패키지를 `/src`에 넣는다는 것입니다.
+그럼 지금쯤 `~/workspace/src` 까지 구성되었네요
 
-#### ament_python
-- Setup.py, 라이브러리 등
+---
+
+3. 패키지 원본파일 생성하기
+이땐 반드시 `/src`로 들어가서 실행합시다.
+
+```bash
+cd "$BASIC_WS/src"
+ros2 pkg create --build-type ament-python --license Apache-2.0 --node-name my_node my_package_py
+
+```
+여기서 `--license`와 `--node-name`은 옵션입니다.
+이 명령을 치는 순간, `colcon build`를 하기 전에도 `src/my_package_py/`안에 여러 원본파일이 자동으로 생깁니다.
+- `package.xml`: 패키지 이름과 필요한 라이브러리 목록
+- `setup.py`, `setup.cfg`: 파일을 어디에 설치하고, 어떤 이름으로 실행할지 적는 파일, 
+    - *참고로 Topic의 Pub, Sub, Server의 client, server 관계도 여기서 지정합니다.*
+- my_package_py/my_node.py: 실제 실행될 파이썬 코드가 들어감.
+    - *원래대로면 안 들어가는게 맞는데, `--node-name`옵션덕분에 샘플 코드가 미리 들어감*
+
+그럼 지금껏 폴더구조는 이래 되겠네요 재밌는 점은 `my_package/my_package` 이런 식으로 한번 감싸진 형태가 된단겁니다. 
+
+```bash
+workspace/
+    src/
+        my_package_py/
+            setup.py
+            setup.cfg
+            package.xml
+            #resource/
+            my_pacakge_py/
+                #__init__.py
+                my_node.py
+```
+
+---
+
+4. 코드 작성 및 entry_point 연결
+
+지금은 미리 하긴 했지만, 보통은 `src/my_package_py/my_package/`에 직접 들어가서 파이썬 코드를 작성합니다. 
+
+- entry_point
+`setup.py`안의 항목인 entry_point에서는 이들의 관계를 연결해줍니다. 나중에 run할때 해당 이름을 그대로 사용합니다.
+```python
+entry_points = [
+    "Publisher = my_package_py.my_node:main",
+    "Subscriber = my_package_py.my_node:main",
+]
+```
+패키지 이름.소스코드:함수 이런 형식을 맞춰야할겁니다. 
 
 
-### 빌드
-> 빌드는 항상 workspace 루트에서 Colcon을 실행함
-- `colcon build`
-- `--packages-select my_package_cpp` 옵션, 선택한 Package만 빌드함
-    - 수정한 package만 다시 빌드하여 피드백 시간을 줄인다.
 
-### Overlay활성화
-- `source /workspace/install/local_setup.bash` 
-    - source /opt..로 이뤄지는 구문과 역할이 동일
-    - 해당 패키지에도 바이너리 파일을 활성화
+이전에 혹시나 오류가 있을 수 있으니
 
+```bash
+python3 -m py_compile src/my_package_py/my_package_py/*.py
+```
+이걸 권장하긴 합니다. 컴파일을 먼저 해보는건데, 이게 ROS2의 성공을 보장하는건 아니지만,
+적어도 파이썬 소스코드 단에서의 오류를 사전에 잡을 수 있습니다.
 
+---
+5. 빌드 실행
+
+**반드시 루트(=workspace)에서 빌드합니다!**
+
+```bash
+cd "$BASIC_WS"
+colcon build
+# colcon build --packages-select my_package_py
+```
+`colcon build`를 통해 빌드할 수 있습니다. 사실 간단한 명령어인데, 꽤나 복잡한 과정을 거칩니다.
+
+- `src/`스캔: 아래의 모든 `packages.xml`을 읽고, 뭘 해야하는지 파악하네요
+- `build/`생성: `setup.py`를 확인해서 중간작업 파일을 만들구요
+- `install/`생성: 나중에 overlay에도 나오겠지만, 다른 터미널이 `install/`를 인식할 수 있도록 `install/local_setup.bash`를 생성합니다.
+- `log/`생성: 빌드 성공, 실패 과정을 저장합니다. 
+
+여기까지 한다면 폴더 구조는 이래 되겠네요.
+
+```bash
+workspace/
+src/
+    my_package_py/
+    #이전 단계에서 구성된 파일들
+    my_package_py/
+        #파이썬 소스코드
+build/
+    #빌드 중간작업파일
+install/
+    local_setup.bash
+    # 실행기가 여기 아래에 길게 들어갑니다.
+log/
+```
+이것저것 많이 생기긴 하는데 사실 실행을 위해선 `install/` 의 존재를 인식하는게 중요합니다.
+
+---
+6. overlay불러오고 실행하기
+
+```bash
+source "$BASIC_WS/install/local_setup.bash"
+```
+이걸 수행합니다. 그 이후에 
+
+```bash
+ros2 pkg executables my_package_py
+```
+를 통해 `노드 역할`의 형식으로 출력이 나옵니다.
+여긴 확인하는 단계입니다. 그 다음에 `run`을 할 수 있는 것입니다. 
+
+```bash
+ros2 run my_package_py my_node
+```
+가 동작하는것입니다. 
+참고로 노드가 여러개일 경우에는 `source "$BASIC_WS/install/local_setup.bash"`를 다른 터미널에서도 적용해줘야합니다. 
+
+## 노드 작성
+
+노드 작성은 소스파일에서 합니다. 
+실습에서는 `python rclpy`을 사용하는데, 간단하게 파이썬에서 ROS2의 기능을 쓸 수 있게 하는 라이브러리라고 생각하면 됩니다.
+
+### Topic
+
+```py
+
+self.pub = self.create_publisher(String, "topic", 10)
+self.timer = self.create_timer(0.5, self.timer_callback)
+# create_timer도 부모의 멤버함수로, 언제 event를 발생시키는지, 어떤 콜백을 발생시킬것인지를 지정합니다. 
+
+self.pub.publishing(msg) #실제 메시지 발행
+#
+self.sub = self.create_subscription(String, "topic", self.listener_callback, 10) 
+def listener_callback(self, msg):
+    self.get_logger().info(f""{msg})
+    # get_logger().info()메소드는 로그를 확인하고, 정보를 수합할 수 있게 됩니다. 
+```
+
+- 둘 다 Node 객체를 상속받아 사용합니다. (pub, sub, 그리고 `create` 메소드는 부모의 멤버입니다.)
+- 인자의 첫번째는 발행/구독할 메시지의 구조체입니다. 이것들이 모두 맞아야합니다. 
+- 그리고 두번째는 토픽 이름을 지정하는데, 이것도 같은 토픽끼리 통일해야합니다.
+- sub의 세번째 인자에는 콜백함수가 들어가는데, 나중에 추가해도 되는 pub와 달리 sub는 생성 순간에 추가합니다. 
+
+#### rclpy.spin(node)
+- 각 노드의 main 에서  이들을 작동시키는 엔진입니다.
+- while과 달리, 특정 이벤트가 발생할 때에만 CPU를 점유합니다. 
