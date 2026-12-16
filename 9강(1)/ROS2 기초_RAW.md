@@ -136,7 +136,7 @@
 ```bash
 set +u
 source /opt/ros/jazzy/setup.bash
-```
+```s
 일단 초기환경 세팅부터 합시다.
 Ubuntu는 ROS2명령어를 모르기 때문에 본체를 가져온다고 하네요
 
