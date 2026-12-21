@@ -194,7 +194,7 @@ ros2 topic /scan --verbose
 # 추가 QoS 정책
 
 ## Deadline
-지정된 시간 내에는 Callback이 한번은 와야한다.
+- 지정된 시간 내에는 Callback이 한번은 와야한다는 시간을 결정하는 정책
 ```py
 qos = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE,
@@ -223,7 +223,7 @@ events = SubscriptionEventCallbacks(
     (Subscriber가 요구하는 Deadline이 더 길다 = 엄격한 제안, 널널한 요구)
 
 ## LifeSpan
-- 메시지의 유통기한, 일정 시간이 지나면 데이터를 만료시킨다.
+- 메시지의 유통기한, 일정 시간이 지나면 데이터를 만료시키는 정책
 - 늦게 켜진 Subscriber가 만료된 데이터를 받지 않도록 함.
 - DDS가 이미 큐에 들어있는 오래된 명령이나, 발행된지 오래되었는데 실행되지 않은 명령을 제거한다.
 - 설정은 Publisher에서 이뤄진다.
@@ -247,4 +247,74 @@ self.pub.publish(String(data="앞으로 가!"))
 depth를 조절하면서 오래된 명령을 어느정도 제거할 수 있지만, 이미 취소된 명령이나,
 새로운 명령이 주기적으로 들어오지 않는 경우는 Lifespan을 설정해줘야한다. 
 ```
-##
+## Liveliness
+- 생존성: Publisher가 살아있는지를 확인하는 정책
+- Publisher가 Goal이 있는게 아니라, 여러개의 노드에게 broadcast하는 중일때 주로 사용됨
+
+### 핵심 요소
+#### Liveliness_lease_duration: 임대시간
+- 얼마동안 생존 신호가 없으면 죽은 것으로 간주할지 정해야함.
+#### Liveliness Kind: 생존 신고 주체
+- `Automatic`: 기본값, DDS계층에서 알아서 주기적으로 생존 신호 보냄. 
+    - 개발자가 신경쓸게 없지만, 무한루프나 데드락에 빠졌을 때에 판정 불가
+- `MANUAL_BY_TOPIC`: 수동 설정, 토픽별로 설정. 
+    - 신호를 보내지 못하면(혹은 감지하지 못하면) 죽었다고 판정할 수 있음.
+
+---
+기본적으로 Publisher의 신고 /  Subscriber의 확인 방식으로 구현이 가능하지만, 다음 설정은 동일하게 적용된다.
+```py
+pub_qos = QoSProfile(
+    depth=1,
+    liveliness=LivelinessPolicy.MANUAL_BY_TOPIC, #혹은 AUTOMATIC
+    liveliness_lease_duration=Duration(seconds=2)         
+)
+```
+
+QoS의 liveliness설정에 따라서 Publisher, Subscriber의 설정이 달라진다. 
+- `MANUAL_BY_TOPIC`
+    - publisher는 메시지 발행 / `assert_liveliness()`둘 중 하나로 생존신고를 해야한다.
+    - subscriber는 감시 콜백으로 `.on_liveliness_changed` 메소드를 추가해 publisher를 감시한다.
+- `AUTOMATIC`
+    - subscriber의 감시 콜백만 있으면 된다.
+
+```py
+#Publisher
+self.pub = self.create_publisher(String, 'status', pub_qos)
+
+self.pub.publish(String(data="정상 작동 중"))  # 방법 1: 메시지 발행 (자동으로 생존 인정)
+self.pub.assert_liveliness()                   # 방법 2: 메시지 안 보내고 "나 살아있어!"만 신고
+```
+---
+
+```py
+#Subscriber
+events = SubscriptionEventCallbacks(
+    liveliness=self.on_liveliness_changed
+) #이벤트에 일단 등록하기
+
+self.sub = self.create_subscription(
+    String, 'status', self.on_status, sub_qos, event_callbacks=events
+)
+```
+---
+
+# Q&A
+- QoS센서 스트림의 Depth를 늘리면 지연이 증가한다면 그 이유는?
+    - 구독자의 처리 속도가 발행 주기보다 느려질 때 과거 데이터가 큐에 쌓임.
+    - FIFO순서대로 옛날 데이터를 다 처리하느라 큐잉 지연이 발생하기 때문. 
+
+- Lifespan에서 VOLATILE의 경우에서 크게 의미 없는 설정인가?
+    - 새 데이터가 계속 들어오지 않고, subscriber가 바빠서 큐에 쌓인 옛날 데이터를 제거할 때 쓰임 
+    - 일례로, 과거에 씹혔던 명령을 다시 실행하지 않고 페기하기 위함
+
+- Lifespan은 큐에 들어오기 전에 막는건지, 아니면 오래되면 지우는건지 그 로직은?
+    - 둘 다 맞음. 발행시 찍힌 생성시간 + Lifespan을 기준으로 함
+    - 발행자 캐시, 구독자 큐 진입 직전, 구독자 큐 내부의 세 관문에서 모두 만료 여부를 검사함 
+
+- Action으로 Feedback을 주면 Deadline만으로도 되는데, 굳이 Liveliness설정하는 이유는?
+    - Action은 1:1로 주기적 데이터 수집 혹은 특정한 goal이 있는 경우에,
+    - Liveliness는 1:N의 비주기적 데이터 수집일 때에 사용함. + 가짜 데이터를 내보낼 필요가 없음.
+
+- 감시 콜백은 주로 어디에 다는건지?
+    - 감시 콜백은 Subscriber만 설정하면 됨.
+    - 추가로 MANUAL_BY_TOPIC 설정에서는 subscriber가 publish를 하는 등 명시적인 생존신고가 필요함.
