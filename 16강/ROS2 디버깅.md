@@ -43,6 +43,12 @@ ros2 bag record -o bag_signal /ch16/signal
 #                  <결과물 파일 이름> <기록할 토픽 지정>
 ros2 bag play bag_signal
 ```
+이렇게 실행만 하면 바로 뜨진 않는다. `play`를 켜둔 상태로 다른 노드에서, 
+```bash
+ros2 topic echo ch16/signal
+```
+`echo` 명령어로 따로 찾아봐야한다. 시각화를 제공하는 일부 라이브러리의 경우는 `rviz2`에서 확인할 수 있다.
+
 
 ## 테스트 피라미드
 - 문제가 생기기 전에 잡는 쪽으로(사전 유지 보수)
@@ -53,6 +59,20 @@ ros2 bag play bag_signal
 --> [시뮬레이션/실제]
 ```
 
+### pytest
+테스트는 모듈별로 에러케이스를 만들어서 테스트한다. 일단 비즈니스 로직을 만들고
+
+```py
+@pytest.mark.parametrize("v,expected", [(0.0, 0.0), (9.0, 27.0)])
+```
+`@pytest...`구문을 사용하면 아래의 테스트함수에 변수를 넣을 수 있다.
+
+```py
+def test_speed_limit(v,expected):
+    assert compute_logic(v) == pytest.approx(expected)
+```
+
+
 ## rqt_console
 
 - 화면에 출력할때 필터링을 할 수 있음
@@ -62,6 +82,12 @@ ros2 bag play bag_signal
 ```py
 get_logger().debug()
 ```
+
+```bash
+ros2 run ch16_basic listener --ros-args -r __ns:=/ch16 --log-level debug
+```
+여기서는 `--log-level`로 디버깅 레벨을 확인할 수 있다.
+
 
 ##### (하위 레벨)
 - debug: 
@@ -97,6 +123,3 @@ marker.colora.a = 1.0
 
 ### source
 - sourcing 관련된 명령어가 있는 파일만 넣는게 좋음
-
-### 테스트
-- 테스트를 할 때는 단위함수별로 따로 만들어야한다. 
